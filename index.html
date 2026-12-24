@@ -1037,7 +1037,7 @@ function control(room){
       conn.on('data',function(v){if(g!==gen)return;last=Date.now();st('Conectado à TV '+room);$('#sel').textContent=v.title});
       conn.on('close',function(){if(g===gen){last=0;st('Reconectando…')}});
     });
-    peer.on('error',function(e){if(g===gen)st('Falha na conexão: '+e.type+'. Tentando de novo…')});
+    peer.on('error',function(e){if(g===gen)st(e.type==='peer-unavailable'?'TV '+room+' não encontrada. Confira o código na TV. Tentando de novo…':'Falha na conexão: '+e.type+'. Tentando de novo…')});
   }
   connect();
   setInterval(function(){if(conn&&conn.open)conn.send({t:'ping'});if(Date.now()-last>(conn&&conn.open?10000:30000))connect()},3000);
