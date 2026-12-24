@@ -199,7 +199,29 @@ if(w.PR_LITE)de.className+=' lite';
 /* TV antiga: adapta o pedido de conexão (SDP) de celulares novos e mostra as etapas */
 (function(){
   var P=w.RTCPeerConnection;if(!w.PR_LITE||!P||!P.prototype.setRemoteDescription)return;
-  function diz(t){var n=d.getElementById('net');if(n)n.textContent=t}
+  /* diagnóstico: guarda o resultado de cada etapa e mostra tudo junto */
+  var S={};
+  function zera(){S={oferta:'-',resposta:'-',local:'-',rec:[],falha:0,erro:'',env:[],gelo:'new'}}
+  zera();
+  function mostra(){var n=d.getElementById('net');if(n)n.textContent='Oferta: '+S.oferta+' | Resposta: '+S.resposta+' / '+S.local+' | Recebidos: '+(S.rec.join(',')||'0')+' (falhas '+S.falha+(S.erro?': '+S.erro:'')+') | Enviados: '+(S.env.join(',')||'0')+' | Ligação: '+S.gelo}
+  function tipo(c){c=String(c&&c.candidate||'');if(!c)return 'fim';return ((c.match(/ typ (\w+)/)||[0,'?'])[1])+(c.indexOf('.local')>-1?'-mdns':'')}
+  function etapa(nome,campo){
+    var o=P.prototype[nome];if(!o)return;
+    P.prototype[nome]=function(){
+      var r=o.apply(this,arguments);
+      if(r&&r.then)r.then(function(){S[campo]='ok';mostra()},function(e){S[campo]='erro '+(e&&e.message||e);mostra()});
+      return r;
+    };
+  }
+  etapa('createAnswer','resposta');etapa('setLocalDescription','local');
+  var add=P.prototype.addIceCandidate;
+  if(add)P.prototype.addIceCandidate=function(c){
+    S.rec.push(tipo(c));mostra();
+    function falhou(e){S.falha++;S.erro=String(e&&e.message||e).slice(0,60);mostra()}
+    var r;try{r=add.apply(this,arguments)}catch(e){falhou(e);throw e}
+    if(r&&r.then)r.then(null,falhou);
+    return r;
+  };
   function limpa(x){return x.replace(/a=extmap-allow-mixed\r?\n/g,'')}
   function antigo(x){
     var port=(x.match(/a=sctp-port:(\d+)/)||[0,5000])[1];
@@ -214,10 +236,10 @@ if(w.PR_LITE)de.className+=' lite';
       var r=orig.call(pc,new RTCSessionDescription({type:desc.type,sdp:sdp}),res,rej);
       if(r&&r.then)r.then(res,rej);
     })}
-    if(!pc.PR_visto){pc.PR_visto=true;pc.addEventListener('iceconnectionstatechange',function(){diz('Ligação com celular: '+pc.iceConnectionState)})}
-    diz('Celular chamando…');
+    if(!pc.PR_visto){pc.PR_visto=true;zera();pc.addEventListener('iceconnectionstatechange',function(){S.gelo=pc.iceConnectionState;mostra()});pc.addEventListener('icecandidate',function(e){if(e.candidate){S.env.push(tipo(e.candidate));mostra()}})}
+    S.oferta='chegou';mostra();
     var sdp=limpa(desc.sdp);
-    var r=tenta(sdp).catch(function(){return tenta(antigo(sdp))}).then(function(){diz('Pedido aceito, ligando…')},function(e){diz('TV recusou o pedido: '+(e&&e.message||e));throw e});
+    var r=tenta(sdp).catch(function(){return tenta(antigo(sdp))}).then(function(){S.oferta='aceita';mostra()},function(e){S.oferta='recusada: '+(e&&e.message||e);mostra();throw e});
     if(ok)r.then(ok,falha);
     return r;
   };
